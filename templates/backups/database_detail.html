@@ -22,21 +22,56 @@
   </p>
 </section>
 
+{% if user.is_staff or user.is_superuser %}
+<section class="card">
+  <h2>Token da API (registro automático)</h2>
+  {% if new_api_token %}
+    <p class="message">Copie agora — este token não será exibido de novo:</p>
+    <p><code style="word-break: break-all;">{{ new_api_token }}</code></p>
+    <p class="muted">Configure no servidor do cliente como variável de ambiente
+       <code>BACKUPCHECK_TOKEN</code>. Veja <code>examples/backup_e_avisa.sh</code>.</p>
+  {% elif database.has_api_token %}
+    <p><strong>Status:</strong> ativo
+       (gerado em {{ database.api_token_created_at|date:"d/m/Y H:i" }}{% if database.api_token_last_used_at %},
+       último uso em {{ database.api_token_last_used_at|date:"d/m/Y H:i" }}{% else %},
+       ainda não usado{% endif %}).</p>
+    <p class="muted">Por segurança, o token não pode ser exibido de novo —
+       só o hash dele fica salvo. Gerar outro invalida o atual.</p>
+  {% else %}
+    <p>Nenhum token ativo. Gere um para o script de backup deste banco
+       registrar as execuções automaticamente.</p>
+  {% endif %}
+  <p class="actions">
+    <form method="post" action="{% url 'backups:token_generate' database.pk %}" class="inline">
+      {% csrf_token %}
+      <button type="submit" class="btn">{% if database.has_api_token %}Gerar novo token{% else %}Gerar token{% endif %}</button>
+    </form>
+    {% if database.has_api_token %}
+    <form method="post" action="{% url 'backups:token_revoke' database.pk %}" class="inline">
+      {% csrf_token %}
+      <button type="submit" class="btn danger">Revogar token</button>
+    </form>
+    {% endif %}
+  </p>
+</section>
+{% endif %}
+
 <h2>Histórico de execuções</h2>
 {% if database.runs.all %}
   <div class="tablewrap">
   <table>
     <thead>
-      <tr><th>Data e hora</th><th>Status</th><th>Tamanho</th><th>Observação</th><th>Registrado por</th><th></th></tr>
+      <tr><th>Data e hora</th><th>Status</th><th>Origem</th><th>Tamanho</th><th>Observação</th><th>Registrado por</th><th></th></tr>
     </thead>
     <tbody>
       {% for run in database.runs.all %}
       <tr>
         <td>{{ run.executed_at|date:"d/m/Y H:i" }}</td>
         <td><span class="badge {% if run.status == 'success' %}ok{% else %}failure{% endif %}">{{ run.get_status_display }}</span></td>
+        <td>{{ run.get_origin_display }}</td>
         <td>{% if run.size_mb %}{{ run.size_mb }} MB{% else %}—{% endif %}</td>
         <td>{{ run.notes|default:"—" }}</td>
-        <td>{{ run.registered_by.get_username }}
+        <td>{% if run.registered_by %}{{ run.registered_by.get_username }}{% else %}API (automático){% endif %}
           {% if run.updated_by %}<br><small class="muted">alterado por {{ run.updated_by.get_username }}</small>{% endif %}
         </td>
         <td class="actions"><a href="{% url 'backups:run_update' run.pk %}">Corrigir</a></td>

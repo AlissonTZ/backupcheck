@@ -3,6 +3,7 @@ from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
 from django.db.models import Prefetch
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse, reverse_lazy
+from django.views import View
 from django.views.generic import CreateView, DeleteView, DetailView, ListView, UpdateView
 
 from .forms import BackupRunForm, DatabaseInstanceForm
@@ -96,6 +97,14 @@ class DatabaseDetailView(LoginRequiredMixin, DetailView):
             Prefetch("runs", queryset=BackupRun.objects.select_related("registered_by"))
         )
 
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        # Token recém-gerado: lido da sessão uma única vez e descartado.
+        context["new_api_token"] = self.request.session.pop(
+            f"new_api_token_{self.object.pk}", None
+        )
+        return context
+
 
 class BackupRunCreateView(LoginRequiredMixin, CreateView):
     model = BackupRun
@@ -145,6 +154,37 @@ class BackupRunUpdateView(LoginRequiredMixin, UserPassesTestMixin, UpdateView):
         return reverse(
             "backups:database_detail", kwargs={"pk": self.object.database_id}
         )
+
+
+class StaffRequiredMixin(LoginRequiredMixin, UserPassesTestMixin):
+    def test_func(self):
+        return self.request.user.is_staff or self.request.user.is_superuser
+
+
+class ApiTokenGenerateView(StaffRequiredMixin, View):
+    """Gera (ou rotaciona) o token da API. Só admin, só via POST."""
+
+    def post(self, request, pk):
+        database = get_object_or_404(DatabaseInstance, pk=pk)
+        token = database.generate_api_token()
+        # Padrão post/redirect/get: o token viaja na sessão e é exibido
+        # uma única vez na tela seguinte. Nunca fica salvo no banco.
+        request.session[f"new_api_token_{database.pk}"] = token
+        messages.success(
+            request,
+            "Token gerado. Copie agora: ele não será exibido de novo.",
+        )
+        return redirect(database.get_absolute_url())
+
+
+class ApiTokenRevokeView(StaffRequiredMixin, View):
+    """Revoga o token: o script daquele banco para de conseguir registrar."""
+
+    def post(self, request, pk):
+        database = get_object_or_404(DatabaseInstance, pk=pk)
+        database.revoke_api_token()
+        messages.success(request, "Token revogado.")
+        return redirect(database.get_absolute_url())
 
 
 def home_redirect(request):

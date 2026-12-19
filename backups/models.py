@@ -5,6 +5,8 @@ calculada a partir das execuções registradas — nunca salva em campo —
 para não ficar desatualizada. Ver specs/001-painel-backups/spec.md (FR-005).
 """
 
+import hashlib
+import secrets
 from datetime import timedelta
 
 from django.conf import settings
@@ -48,6 +50,12 @@ class DatabaseInstance(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
+    # Token da API (feature 002): guardamos só o hash SHA-256, nunca o
+    # token em si. Vazio = sem token ativo (nunca gerado ou revogado).
+    api_token_hash = models.CharField(max_length=64, blank=True, default="", db_index=True)
+    api_token_created_at = models.DateTimeField(null=True, blank=True)
+    api_token_last_used_at = models.DateTimeField(null=True, blank=True)
+
     class Meta:
         ordering = ["client_name", "name", "environment"]
         verbose_name = "banco de dados"
@@ -77,6 +85,62 @@ class DatabaseInstance(models.Model):
             raise ValidationError(
                 {"expected_interval_hours": "A periodicidade deve ser maior que zero."}
             )
+
+    # --- Token da API -------------------------------------------------
+    # O token é um segredo aleatório longo. Como ele tem entropia alta
+    # (não é uma senha humana), um hash rápido (SHA-256) é suficiente:
+    # ninguém consegue adivinhar o token a partir do hash.
+
+    @staticmethod
+    def _hash_token(token):
+        return hashlib.sha256(token.encode()).hexdigest()
+
+    @property
+    def has_api_token(self):
+        return bool(self.api_token_hash)
+
+    def generate_api_token(self):
+        """Gera um token novo (substitui o anterior) e devolve o texto puro.
+
+        Esta é a única vez que o token existe fora do servidor do cliente:
+        no banco fica só o hash.
+        """
+        token = "bc_" + secrets.token_urlsafe(32)
+        self.api_token_hash = self._hash_token(token)
+        self.api_token_created_at = timezone.now()
+        self.api_token_last_used_at = None
+        self.save(
+            update_fields=[
+                "api_token_hash",
+                "api_token_created_at",
+                "api_token_last_used_at",
+                "updated_at",
+            ]
+        )
+        return token
+
+    def revoke_api_token(self):
+        self.api_token_hash = ""
+        self.api_token_created_at = None
+        self.api_token_last_used_at = None
+        self.save(
+            update_fields=[
+                "api_token_hash",
+                "api_token_created_at",
+                "api_token_last_used_at",
+                "updated_at",
+            ]
+        )
+
+    @classmethod
+    def authenticate_api_token(cls, token):
+        """Devolve o banco dono do token, ou None se inválido/revogado."""
+        if not token:
+            return None
+        try:
+            return cls.objects.get(api_token_hash=cls._hash_token(token))
+        except cls.DoesNotExist:
+            return None
 
     @property
     def last_run(self):
@@ -121,6 +185,10 @@ class BackupRun(models.Model):
         SUCCESS = "success", "Sucesso"
         FAILURE = "failure", "Falha"
 
+    class Origin(models.TextChoices):
+        MANUAL = "manual", "Manual"
+        AUTOMATIC = "automatic", "Automática"
+
     database = models.ForeignKey(
         DatabaseInstance,
         on_delete=models.CASCADE,
@@ -137,11 +205,25 @@ class BackupRun(models.Model):
         blank=True,
     )
     notes = models.TextField("observação", blank=True)
+    origin = models.CharField(
+        "origem",
+        max_length=10,
+        choices=Origin.choices,
+        default=Origin.MANUAL,
+    )
+    # Idempotência (feature 002): se o script reenviar o mesmo aviso com
+    # a mesma chave, não duplicamos. O fingerprint guarda um resumo do
+    # payload para detectar a mesma chave com dados diferentes (409).
+    idempotency_key = models.CharField(max_length=200, blank=True, default="")
+    request_fingerprint = models.CharField(max_length=64, blank=True, default="")
     registered_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.PROTECT,
         related_name="backup_runs_registered",
         verbose_name="registrado por",
+        null=True,
+        blank=True,
+        help_text="Vazio quando o registro veio pela API.",
     )
     updated_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -163,6 +245,11 @@ class BackupRun(models.Model):
                 condition=models.Q(size_mb__isnull=True) | models.Q(size_mb__gte=0),
                 name="backup_size_non_negative",
             ),
+            models.UniqueConstraint(
+                fields=["database", "idempotency_key"],
+                condition=~models.Q(idempotency_key=""),
+                name="unique_idempotency_key_per_database",
+            ),
         ]
 
     def __str__(self):
@@ -178,5 +265,10 @@ class BackupRun(models.Model):
             raise ValidationError({"size_mb": "O tamanho não pode ser negativo."})
 
     def can_be_edited_by(self, user):
-        """Autor do registro ou administrador (decisão do /speckit-clarify)."""
-        return user.is_staff or user.is_superuser or self.registered_by_id == user.pk
+        """Autor do registro ou administrador (decisão do /speckit-clarify).
+
+        Registro automático não tem autor: só administrador corrige.
+        """
+        if user.is_staff or user.is_superuser:
+            return True
+        return self.registered_by_id is not None and self.registered_by_id == user.pk

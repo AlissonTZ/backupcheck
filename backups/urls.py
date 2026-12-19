@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import views
+from . import api, views
 
 app_name = "backups"
 
@@ -16,4 +16,7 @@ urlpatterns = [
         name="run_create",
     ),
     path("execucoes/<int:pk>/editar/", views.BackupRunUpdateView.as_view(), name="run_update"),
+    path("bancos/<int:pk>/token/gerar/", views.ApiTokenGenerateView.as_view(), name="token_generate"),
+    path("bancos/<int:pk>/token/revogar/", views.ApiTokenRevokeView.as_view(), name="token_revoke"),
+    path("api/runs/", api.create_run, name="api_run_create"),
 ]
