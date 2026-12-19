@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}{{ database }} — BackupCheck{% endblock %}
+{% block content %}
+<p><a href="{% url 'backups:dashboard' %}">← Voltar ao painel</a></p>
+
+<div class="pagehead">
+  <h1>{{ database.client_name }} / {{ database.name }}</h1>
+  <span class="badge {{ database.situation }}">{{ database.situation_label }}</span>
+</div>
+
+<section class="card">
+  <p><strong>Ambiente:</strong> {{ database.get_environment_display }}</p>
+  <p><strong>Periodicidade esperada:</strong> {{ database.expected_interval_hours }}h</p>
+  <p><strong>Cadastrado por:</strong> {{ database.created_by.get_username }}
+     em {{ database.created_at|date:"d/m/Y H:i" }}</p>
+  <p class="actions">
+    <a class="btn primary" href="{% url 'backups:run_create' database.pk %}">Registrar backup</a>
+    <a class="btn" href="{% url 'backups:database_update' database.pk %}">Editar banco</a>
+    {% if user.is_staff or user.is_superuser %}
+      <a class="btn danger" href="{% url 'backups:database_delete' database.pk %}">Excluir</a>
+    {% endif %}
+  </p>
+</section>
+
+<h2>Histórico de execuções</h2>
+{% if database.runs.all %}
+  <div class="tablewrap">
+  <table>
+    <thead>
+      <tr><th>Data e hora</th><th>Status</th><th>Tamanho</th><th>Observação</th><th>Registrado por</th><th></th></tr>
+    </thead>
+    <tbody>
+      {% for run in database.runs.all %}
+      <tr>
+        <td>{{ run.executed_at|date:"d/m/Y H:i" }}</td>
+        <td><span class="badge {% if run.status == 'success' %}ok{% else %}failure{% endif %}">{{ run.get_status_display }}</span></td>
+        <td>{% if run.size_mb %}{{ run.size_mb }} MB{% else %}—{% endif %}</td>
+        <td>{{ run.notes|default:"—" }}</td>
+        <td>{{ run.registered_by.get_username }}
+          {% if run.updated_by %}<br><small class="muted">alterado por {{ run.updated_by.get_username }}</small>{% endif %}
+        </td>
+        <td class="actions"><a href="{% url 'backups:run_update' run.pk %}">Corrigir</a></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+{% else %}
+  <section class="card"><p>Nenhuma execução registrada ainda.</p></section>
+{% endif %}
+{% endblock %}

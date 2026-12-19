@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% block title %}Painel — BackupCheck{% endblock %}
+{% block content %}
+<div class="pagehead">
+  <h1>Painel de backups</h1>
+  <a class="btn primary" href="{% url 'backups:database_create' %}">+ Novo banco</a>
+</div>
+
+<section class="summary">
+  <div class="stat"><strong>{{ total }}</strong><span>bancos</span></div>
+  <div class="stat ok"><strong>{{ counts.ok }}</strong><span>em dia</span></div>
+  <div class="stat overdue"><strong>{{ counts.overdue }}</strong><span>atrasados</span></div>
+  <div class="stat failure"><strong>{{ counts.failure }}</strong><span>com falha</span></div>
+  <div class="stat no_record"><strong>{{ counts.no_record }}</strong><span>sem registro</span></div>
+</section>
+
+<form method="get" class="filters">
+  <label>
+    Cliente
+    <input type="search" name="cliente" value="{{ selected_client }}" placeholder="Buscar cliente...">
+  </label>
+  <label>
+    Situação
+    <select name="situacao">
+      <option value="">Todas</option>
+      {% for value, label in situations %}
+        <option value="{{ value }}" {% if selected_situation == value %}selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <button type="submit" class="btn">Filtrar</button>
+  {% if selected_client or selected_situation %}
+    <a class="btn ghost" href="{% url 'backups:dashboard' %}">Limpar</a>
+  {% endif %}
+</form>
+
+{% if databases %}
+  <div class="tablewrap">
+  <table>
+    <thead>
+      <tr>
+        <th>Situação</th><th>Cliente</th><th>Banco</th><th>Ambiente</th>
+        <th>Periodicidade</th><th>Último sucesso</th><th></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for db in databases %}
+      <tr>
+        <td><span class="badge {{ db.situation }}">{{ db.situation_label }}</span></td>
+        <td>{{ db.client_name }}</td>
+        <td><a href="{{ db.get_absolute_url }}">{{ db.name }}</a></td>
+        <td>{{ db.get_environment_display }}</td>
+        <td>{{ db.expected_interval_hours }}h</td>
+        <td>{% if db.last_success %}{{ db.last_success.executed_at|date:"d/m/Y H:i" }}{% else %}—{% endif %}</td>
+        <td class="actions">
+          <a href="{% url 'backups:run_create' db.pk %}">Registrar backup</a>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+{% else %}
+  <section class="card">
+    <p>Nenhum banco encontrado{% if selected_client or selected_situation %} com esses filtros{% endif %}.</p>
+    <p><a class="btn primary" href="{% url 'backups:database_create' %}">Cadastrar o primeiro banco</a></p>
+  </section>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Registrar backup — BackupCheck{% endblock %}
+{% block content %}
+<section class="card narrow">
+  <h1>{% if object %}Corrigir execução{% else %}Registrar backup{% endif %}</h1>
+  <p class="muted">{{ database.client_name }} / {{ database.name }}
+     ({{ database.get_environment_display }})</p>
+  <form method="post">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <button type="submit" class="btn primary">Salvar</button>
+    <a class="btn ghost" href="{{ database.get_absolute_url }}">Cancelar</a>
+  </form>
+</section>
+{% endblock %}

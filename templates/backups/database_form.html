@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}{% if object %}Editar banco{% else %}Novo banco{% endif %} — BackupCheck{% endblock %}
+{% block content %}
+<section class="card narrow">
+  <h1>{% if object %}Editar banco{% else %}Novo banco{% endif %}</h1>
+  <form method="post">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <button type="submit" class="btn primary">Salvar</button>
+    <a class="btn ghost" href="{% url 'backups:dashboard' %}">Cancelar</a>
+  </form>
+</section>
+{% endblock %}

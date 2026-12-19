@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Excluir banco — BackupCheck{% endblock %}
+{% block content %}
+<section class="card narrow">
+  <h1>Excluir banco</h1>
+  <p>Tem certeza que quer excluir <strong>{{ object }}</strong>?
+     Todo o histórico de execuções dele será apagado junto.</p>
+  <form method="post">
+    {% csrf_token %}
+    <button type="submit" class="btn danger">Sim, excluir</button>
+    <a class="btn ghost" href="{{ object.get_absolute_url }}">Cancelar</a>
+  </form>
+</section>
+{% endblock %}
